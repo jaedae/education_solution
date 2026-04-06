@@ -1,0 +1,16 @@
+# 화면 구성 문서 인덱스
+
+PRD: 상위 documents/PRD_AI_영상학습_퀴즈_서비스.md 기준.
+
+| 번호 | 화면명 | 텍스트 | 와이어 이미지 |
+|------|--------|--------|----------------|
+| 01 | 홈·영상 라이브러리 | 01_home_video_library.txt | ../image/01_home_video_library.png |
+| 02 | 영상 업로드 | 02_video_upload.txt | ../image/02_video_upload.png |
+| 03 | AI 처리(스크립트 추출) | 03_ai_processing.txt | ../image/03_ai_processing.png |
+| 04 | 스크립트 확인·편집 | 04_transcript_review.txt | ../image/04_transcript_review.png |
+| 05 | 퀴즈 생성 옵션 | 05_quiz_generate_options.txt | ../image/05_quiz_generate_options.png |
+| 06 | 퀴즈 응시(4지 선다) | 06_quiz_take_multiple_choice.txt | ../image/06_quiz_take_multiple_choice.png |
+| 07 | 결과·요약 | 07_quiz_result_summary.txt | ../image/07_quiz_result_summary.png |
+| 08 | 정답 풀이·영상 구간 재생 | 08_review_explanation_player.txt | ../image/08_review_explanation_player.png |
+
+플로우: 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08(문항별 반복).
