@@ -26,7 +26,7 @@ dist-ssr
 ssl/private.key
 ssl/certificate.crt
 
-# GitHub 100MB 제한 초과 — 로�� 전용, 저장소에는 포함하지 않음
+# war.mp4 exceeds GitHub file size limit (~210MB); keep locally only
 examples/war.mp4
 
 # Editor directories and files
