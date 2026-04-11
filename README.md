@@ -215,49 +215,48 @@ npm run pm2:start
 
 ## 화면 안내 (캡처별 설명)
 
-### Test URL
-
-- [https://jinayu.duckdns.org:9100](https://jinayu.duckdns.org:9100)
+### Test URL 
+- https://jinayu.duckdns.org:9100
 
 ### 메인 화면
 
-
+<img width="873" height="886" alt="메인 화면" src="https://github.com/user-attachments/assets/9e3afe8d-6537-4553-b504-9281e77990b2" />
 
 앱 진입 시 대시보드입니다. **업로드한 영상 라이브러리**와 **영상 업로드**로 이어지며, 필요 시 **내장 예제 영상**으로 바로 스크립트·퀴즈 기능을 시험할 수 있습니다. 상단 카드 UI로 현재 작업 단계(업로드 → 스크립트 → 퀴즈 → 풀이)를 시각적으로 안내합니다.
 
 ### 영상 업로드
 
-
+<img width="887" height="652" alt="영상 업로드" src="https://github.com/user-attachments/assets/757e8cc8-8ac3-4ed2-995c-ff18f6df843a" />
 
 로콜 MP4 등 교육용 영상을 선택·드래그하여 업로드하는 화면입니다. 파일 형식·용량 제한은 서버(`multer`, STT 파이프라인)과 설정을 따릅니다. 업로드가 완료되면 해당 영상이 라이브러리에 등록되고, 다음 단계인 **스크립트 추출**으로 넘어갈 수 있습니다.
 
 ### 업로드 중
 
-
+<img width="872" height="639" alt="업로드 중" src="https://github.com/user-attachments/assets/f84540d7-968c-4faf-b564-22b02d5dc73a" />
 
 파일 전송 및 서버 수신이 진행 중일 때 진행 상태를 보여줍니다. 네트워크·파일 크기에 따라 소요 시간이 길어질 수 있으며, `REQUEST_TIMEOUT_MS` 등 서버 타임아웃을 여유롭게 잡아 두는 것이 좋습니다. 완료 후 자동으로 다음 단계로 이어지거나 버튼으로 진행합니다.
 
 ### 스크립트 추출
 
-
+<img width="861" height="906" alt="스크립트 추출" src="https://github.com/user-attachments/assets/5b1df8ab-9f7f-432f-b0ac-f3536e42fa74" />
 
 **Google Speech-to-Text**로 영상을 텍스트로 변환한 결과입니다. 시간대별 세그먼트로 나눌어 있어 교정·불필요 구간 제거 등 **사람이 검토하고 확정**하는 것을 전제로 합니다. 확정된 스크립트는 이후 **퀴즈 생성**의 입력 데이터가 됩니다.
 
 ### 퀴즈 생성
 
+<img width="862" height="746" alt="퀴즈 생성" src="https://github.com/user-attachments/assets/607de566-cd37-4bab-b4ac-228fe104ed28" />
 
-
-확정된 스크립트를 바탕으로 **Gemini**가 객관식 선택형 문제를 생성하는 단계입니다. 문항 수·난이도 (화면에 따람)을 조정할 수 있으며, 생성이 끝나면 퀴즈 세트가 저장되어 **문제 풀이**로 이어집니다. API 할당량·429 오류 시 서버 재시도 로직이 동작할 수 있습니다.
+확정된 스크립트를 바탕으로 **Gemini**가 객관식 선택형 문제를 생성하는 단계입니다. 문항 수·낮음도 (화면에 따람)을 조정할 수 있으며, 생성이 끝나면 퀴즈 세트가 저장되어 **문제 풀이**로 이어집니다. API 할당량·429 오류 시 서버 재시도 로직이 동작할 수 있습니다.
 
 ### 문제 풀이
 
-
+<img width="888" height="660" alt="문제 풀이" src="https://github.com/user-attachments/assets/e02f82ca-a91b-4cb6-a057-8221a5592f38" />
 
 학습자가 생성된 퀴즈를 풀는 화면입니다. 문항별로 보기를 선택하고 다음 문항으로 진행합니다. 제출 후 **풀이 결과**에서 정오 여부·해설을 확인할 수 있습니다.
 
 ### 풀이 결과
 
-
+<img width="867" height="756" alt="풀이 결과" src="https://github.com/user-attachments/assets/88b04da9-b060-4825-8770-79cf3444e2ef" />
 
 점수·정오 요약, 문항별 결과를 한 화면에 보여줍니다. 올바른 문항을 중심으로 복습하거나, 특정 문항과 연결된 **영상 구간**으로 바로 이동해 다시 보는 데 활용할 수 있습니다.
 
@@ -265,12 +264,8 @@ npm run pm2:start
 
 - 해당 구간부터 재생 기능.
 
-
+<img width="877" height="781" alt="풀이 화면 — 구간 재생" src="https://github.com/user-attachments/assets/dbdc9850-f92c-492d-8e76-8602f78e43a7" />
 
 문항과 스크립트·영상 타임스태프가 연결된 경우, **그 구간부터 영상을 재생**할 수 있습니다. 단순 정답 알려주기를 넘어, 원본 영상 내용 속에서 이해를 도움으는 **복습·심화 학습**에 초점을 맞춘 화면입니다.
 
 ---
-
-## 라이선스 및 기타
-
-이 저장소의 라이선스는 상위 저장소 정책을 따릅니다. Google Cloud·Gemini 이용 시 각 서비스 약관·과금 정책을 확인하세요.
