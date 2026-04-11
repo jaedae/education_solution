@@ -1,15 +1,45 @@
 import { useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Upload, FileVideo, X, Loader2 } from "lucide-react";
+import { ArrowLeft, Upload, FileVideo, X, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { transcribeUpload } from "@/lib/api";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
+import { transcribeUpload, type TranscribeProgressStage } from "@/lib/api";
+import { notifyLibraryUploadsChanged, saveUploadedVideo } from "@/lib/uploadedVideoStore";
+
+const PROGRESS_STEPS: { stage: TranscribeProgressStage; label: string }[] = [
+  { stage: "upload", label: "서버로 전송 중" },
+  { stage: "audio_extract", label: "오디오 추출 중" },
+  { stage: "script_extract", label: "스크립트 추출 중" },
+  { stage: "done", label: "완료" },
+];
+
+const PROGRESS_VALUES: Record<TranscribeProgressStage, number> = {
+  upload: 20,
+  audio_extract: 45,
+  script_extract: 75,
+  done: 100,
+};
+
+function stepOrder(stage: TranscribeProgressStage): number {
+  const i = PROGRESS_STEPS.findIndex((s) => s.stage === stage);
+  return i < 0 ? 0 : i;
+}
 
 const VideoUpload = () => {
   const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [progressStage, setProgressStage] = useState<TranscribeProgressStage>("upload");
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -28,26 +58,107 @@ const VideoUpload = () => {
     if (!file || isUploading) return;
 
     setIsUploading(true);
+    setProgressStage("upload");
+    console.log("[업로드 페이지] 처리 시작", file.name, `${(file.size / 1024 / 1024).toFixed(2)}MB`);
     try {
-      const result = await transcribeUpload(file);
-      const payload = {
+      const result = await transcribeUpload(file, {
+        onStage: (stage) => {
+          setProgressStage(stage);
+        },
+      });
+      console.log("[업로드 페이지] 스크립트 수신 완료 videoId=", result.videoId);
+      const transcriptPayload = {
         segments: result.segments,
         transcript: result.transcript,
         title: file.name.replace(/\.[^/.]+$/, "") || result.originalName,
       };
-      sessionStorage.setItem(`transcript:${result.videoId}`, JSON.stringify(payload));
+      try {
+        await saveUploadedVideo({
+          videoId: result.videoId,
+          blob: file,
+          mimeType: file.type || "video/mp4",
+          title: transcriptPayload.title,
+          transcriptPayload,
+        });
+      } catch (persistErr) {
+        console.error("[업로드 페이지] IndexedDB 저장 실패 (재생 불가할 수 있음)", persistErr);
+        toast.warning("이 브라우저에서 영상 파일을 저장하지 못했습니다. 스크립트 화면에서 재생이 안 될 수 있습니다.");
+      }
+      const videoPreviewUrl = URL.createObjectURL(file);
+      sessionStorage.setItem(`transcript:${result.videoId}`, JSON.stringify(transcriptPayload));
+      /** 메인 목록이 같은 탭에 마운트된 경우 즉시 갱신 + 홈 복귀 시와 동일한 이벤트 흐름 */
+      notifyLibraryUploadsChanged();
       toast.success("스크립트 추출이 완료되었습니다.");
-      navigate(`/transcript/${result.videoId}`, { state: payload });
+      navigate(`/transcript/${result.videoId}`, { state: { ...transcriptPayload, videoPreviewUrl } });
     } catch (err) {
+      console.error("[업로드 페이지] 실패", err);
       const message = err instanceof Error ? err.message : "업로드 중 오류가 발생했습니다.";
       toast.error(message);
     } finally {
       setIsUploading(false);
+      setProgressStage("upload");
+      console.log("[업로드 페이지] isUploading 해제");
     }
   };
 
+  const currentOrder = stepOrder(progressStage);
+
   return (
     <div className="container max-w-2xl py-8">
+      <Dialog open={isUploading}>
+        <DialogContent
+          className={cn("[&>button]:hidden sm:max-w-md")}
+          onPointerDownOutside={(e) => isUploading && e.preventDefault()}
+          onEscapeKeyDown={(e) => isUploading && e.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>스크립트 추출 진행 중</DialogTitle>
+            <DialogDescription>
+              창을 닫지 마세요. 서버에서 오디오와 텍스트를 처리합니다.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 pt-2">
+            <Progress value={PROGRESS_VALUES[progressStage]} className="h-2" />
+            <ol className="space-y-3">
+              {PROGRESS_STEPS.map(({ stage, label }, index) => {
+                const done = index < currentOrder || (stage === "done" && progressStage === "done");
+                const active = index === currentOrder && !(stage === "done" && progressStage === "done");
+                return (
+                  <li key={stage} className="flex items-center gap-3 text-sm">
+                    <span
+                      className={cn(
+                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border",
+                        done && "border-primary bg-primary text-primary-foreground",
+                        active && "border-accent text-accent",
+                        !done && !active && "border-muted text-muted-foreground",
+                      )}
+                    >
+                      {done ? (
+                        <Check className="h-4 w-4" />
+                      ) : active ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <span className="text-xs tabular-nums">{index + 1}</span>
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "font-medium",
+                        active && "text-foreground",
+                        done && "text-foreground",
+                        !done && !active && "text-muted-foreground",
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Link to="/" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
         <ArrowLeft className="h-4 w-4" />
         돌아가기

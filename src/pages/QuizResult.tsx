@@ -1,15 +1,21 @@
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { mockQuizQuestions, type QuizQuestion } from "@/lib/mockData";
+import { type QuizQuestion } from "@/lib/mockData";
+import { getDefaultMockQuizQuestionsForVideo } from "@/lib/builtinExamples";
 
 const QuizResult = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { answers = [], questions = mockQuizQuestions } = (location.state || {}) as {
-    answers: (number | null)[];
-    questions: QuizQuestion[];
+  const loc = (location.state || {}) as {
+    answers?: (number | null)[];
+    questions?: QuizQuestion[];
+    videoId?: string;
   };
+  const videoId = loc.videoId;
+  const fallbackQs = getDefaultMockQuizQuestionsForVideo(videoId);
+  const answers = loc.answers ?? [];
+  const questions = loc.questions?.length ? loc.questions : fallbackQs;
 
   const correctCount = questions.reduce(
     (acc, q, i) => acc + (answers[i] === q.correctAnswer ? 1 : 0),
@@ -64,7 +70,10 @@ const QuizResult = () => {
               <span className="flex-1 text-foreground">
                 Q{q.id}. {q.question} ({isCorrect ? "정답" : "오답"})
               </span>
-              <Link to={`/quiz/review/${q.id}`} state={{ question: q, userAnswer: answers[i] }}>
+              <Link
+                to={`/quiz/review/${q.id}`}
+                state={{ question: q, userAnswer: answers[i], videoId }}
+              >
                 <Button variant="outline" size="sm">
                   정답 풀이
                 </Button>

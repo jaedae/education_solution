@@ -1,0 +1,4 @@
+{
+  "useLetsEncrypt": true,
+  "domain": "jinayu.duckdns.org"
+}

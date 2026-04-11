@@ -1,16 +1,32 @@
+import { useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { mockQuizQuestions, type QuizQuestion } from "@/lib/mockData";
+import { UploadedVideoPlayer } from "@/components/UploadedVideoPlayer";
+import { parseTimestampToSeconds } from "@/lib/parseTimestamp";
+import { type QuizQuestion } from "@/lib/mockData";
+import { getDefaultMockQuizQuestionsForVideo } from "@/lib/builtinExamples";
 
 const QuizReview = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { question, userAnswer } = (location.state || {}) as {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const { question, userAnswer, videoId } = (location.state || {}) as {
     question?: QuizQuestion;
     userAnswer?: number;
+    videoId?: string;
   };
-  const q = question || mockQuizQuestions[0];
+  const fallbackList = getDefaultMockQuizQuestionsForVideo(videoId);
+  const q = question ?? fallbackList[0];
+
+  const playFromTimestamp = () => {
+    const el = videoRef.current;
+    if (!el) {
+      return;
+    }
+    el.currentTime = parseTimestampToSeconds(q.videoTimestamp.start);
+    void el.play().catch(() => {});
+  };
 
   return (
     <div className="flex min-h-[calc(100vh-4rem)] flex-col">
@@ -23,13 +39,8 @@ const QuizReview = () => {
           <h1 className="text-xl font-bold text-foreground">문제 {q.id} 해설</h1>
         </div>
 
-        {/* Video Player */}
-        <div className="mb-6 overflow-hidden rounded-xl bg-muted">
-          <div className="flex aspect-video items-center justify-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/70">
-              <Play className="h-7 w-7 text-primary-foreground" />
-            </div>
-          </div>
+        <div className="mb-6 max-w-4xl overflow-hidden rounded-xl bg-muted">
+          <UploadedVideoPlayer ref={videoRef} videoId={videoId} />
         </div>
 
         <div className="grid gap-6 md:grid-cols-2">
@@ -48,7 +59,7 @@ const QuizReview = () => {
             <p className="mb-3 text-lg font-semibold text-foreground">
               {q.videoTimestamp.start} ~ {q.videoTimestamp.end}
             </p>
-            <Button className="gap-2">
+            <Button type="button" className="gap-2" onClick={playFromTimestamp}>
               <Play className="h-4 w-4" />
               해당 구간부터 재생
             </Button>

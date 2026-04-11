@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir } from "fs/promises";
 import { promises as fs } from "fs";
 import { spawn } from "child_process";
@@ -489,4 +490,135 @@ export async function safeRmDir(dirPath) {
   } catch {
     /* ok */
   }
+}
+
+/** Google STT 인라인(content) 요청 상한(원문 기준 10MB, 여유 9.5MB) */
+export const STT_INLINE_MAX_BYTES = Math.floor(9.5 * 1024 * 1024);
+
+/** 분할 시 한 조각 최대 길이(초) — 32kbps MP3 기준으로 10MB 이하 유지 */
+const STT_CHUNK_SEGMENT_SEC = 480;
+
+/**
+ * ffmpeg stderr 에서 Duration 파싱
+ * @param {string} ffmpegPath
+ * @param {string} filePath
+ * @returns {Promise<number>}
+ */
+function probeDurationSeconds(ffmpegPath, filePath) {
+  const inP = toFfmpegPath(path.resolve(filePath));
+  return new Promise((resolve) => {
+    const child = spawn(ffmpegPath, ["-hide_banner", "-i", inP], { windowsHide: true });
+    let stderr = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (c) => {
+      stderr += c;
+    });
+    child.on("error", () => resolve(0));
+    child.on("close", () => {
+      const m = stderr.match(/Duration:\s*(\d{1,2}):(\d{2}):(\d{2}\.\d+)/);
+      if (!m) {
+        resolve(0);
+        return;
+      }
+      const h = parseInt(m[1], 10);
+      const min = parseInt(m[2], 10);
+      const sec = parseFloat(m[3]);
+      resolve(h * 3600 + min * 60 + sec);
+    });
+  });
+}
+
+/**
+ * Google 인라인 STT 제한 이하가 되도록 16k/mono/32k MP3 로 통일하고, 필요 시 분할
+ * @param {string} inputPath 추출된 wav/mp3 등
+ * @param {string} workDir 작업 폴더(청크·통합 파일 생성, 호출측에서 함께 삭제)
+ * @returns {Promise<{ paths: string[], offsetsSec: number[] }>}
+ */
+export async function prepareInlineSttSources(inputPath, workDir) {
+  const ffmpegPath = ffmpegStatic;
+  if (!ffmpegPath) {
+    throw new Error("ffmpeg 바이너리를 찾을 수 없습니다.");
+  }
+
+  const tag = randomBytes(6).toString("hex");
+  const unified = path.join(workDir, `stt-inline-${tag}.mp3`);
+  const inResolved = path.resolve(inputPath);
+  const inP = toFfmpegPath(inResolved);
+
+  await runFfmpeg(ffmpegPath, [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    inP,
+    "-ar",
+    "16000",
+    "-ac",
+    "1",
+    "-c:a",
+    "libmp3lame",
+    "-b:a",
+    "32k",
+    toFfmpegPath(unified),
+  ]);
+
+  let st = await fs.stat(unified);
+  if (st.size <= STT_INLINE_MAX_BYTES) {
+    return { paths: [unified], offsetsSec: [0] };
+  }
+
+  const chunkPattern = path.join(workDir, `stt-inline-${tag}-%03d.mp3`);
+
+  await runFfmpeg(ffmpegPath, [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    toFfmpegPath(unified),
+    "-f",
+    "segment",
+    "-segment_time",
+    String(STT_CHUNK_SEGMENT_SEC),
+    "-reset_timestamps",
+    "1",
+    "-c",
+    "copy",
+    toFfmpegPath(chunkPattern),
+  ]);
+
+  await fs.unlink(unified).catch(() => {});
+
+  const prefix = `stt-inline-${tag}-`;
+  const dirEntries = await fs.readdir(workDir);
+  const chunkFiles = dirEntries
+    .filter((f) => f.startsWith(prefix) && f.endsWith(".mp3"))
+    .sort()
+    .map((f) => path.join(workDir, f));
+
+  if (chunkFiles.length === 0) {
+    throw new Error("STT용 오디오 분할 결과 파일이 없습니다.");
+  }
+
+  /** 혹시 단일 청크만 10MB 초과 시(가변비트레이트 등) 더 잘게 나눔 */
+  for (const p of chunkFiles) {
+    const sz = (await fs.stat(p)).size;
+    if (sz > STT_INLINE_MAX_BYTES) {
+      throw new Error(
+        `STT 인라인 한 조각이 여전히 너무 큽니다 (${Math.round(sz / 1024 / 1024)}MB). ` +
+          "원본을 더 짧게 나누거나 품질을 낮춰 주세요.",
+      );
+    }
+  }
+
+  const sortedChunks = chunkFiles;
+  const offsetsSec = [];
+  let cum = 0;
+  for (const p of sortedChunks) {
+    offsetsSec.push(cum);
+    cum += await probeDurationSeconds(ffmpegPath, p);
+  }
+
+  return { paths: sortedChunks, offsetsSec };
 }

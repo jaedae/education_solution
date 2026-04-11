@@ -1,26 +1,22 @@
-import { useState, useMemo } from "react";
+import { Fragment, useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { ArrowLeft, Search, Save, Brain, Play } from "lucide-react";
+import { ArrowLeft, Search, Save, Brain } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { mockTranscript, mockVideos, type TranscriptSegment } from "@/lib/mockData";
-
-type TranscriptLocationState = {
-  segments?: TranscriptSegment[];
-  transcript?: string;
-  title?: string;
-};
-
-function loadStoredTranscript(videoId: string | undefined): TranscriptLocationState | null {
-  if (!videoId) return null;
-  try {
-    const raw = sessionStorage.getItem(`transcript:${videoId}`);
-    if (!raw) return null;
-    return JSON.parse(raw) as TranscriptLocationState;
-  } catch {
-    return null;
-  }
-}
+import { mockVideos, type TranscriptSegment } from "@/lib/mockData";
+import {
+  getBuiltinExampleStoredTranscript,
+  getDefaultMockTranscriptForVideo,
+  isBuiltinExampleVideoId,
+} from "@/lib/builtinExamples";
+import { parseTimestampToSeconds } from "@/lib/parseTimestamp";
+import {
+  groupTranscriptSegmentsByTimeWindow,
+  TRANSCRIPT_DISPLAY_GROUP_SEC,
+} from "@/lib/transcriptTimeGroups";
+import { normalizeTranscriptDisplayText } from "@/lib/transcriptDisplay";
+import { UploadedVideoPlayer } from "@/components/UploadedVideoPlayer";
+import { loadPersistedTranscriptPayload } from "@/lib/uploadedVideoStore";
 import {
   Table,
   TableBody,
@@ -30,22 +26,126 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+type TranscriptLocationState = {
+  segments?: TranscriptSegment[];
+  transcript?: string;
+  title?: string;
+  /** 업로드 직후 blob: 재생용 (새로고침 시 소실) */
+  videoPreviewUrl?: string;
+};
+
 const TranscriptReview = () => {
   const { videoId } = useParams();
   const location = useLocation();
   const routeState = (location.state ?? null) as TranscriptLocationState | null;
-  const stored = useMemo(() => loadStoredTranscript(videoId), [videoId, routeState]);
-  const merged = routeState ?? stored;
-
-  const video = mockVideos.find((v) => v.id === videoId) || mockVideos[0];
-  const [search, setSearch] = useState("");
-  const [title, setTitle] = useState(() => merged?.title ?? video.title);
-
-  const segments = merged?.segments?.length ? merged.segments : mockTranscript;
-
-  const filtered = segments.filter((s) =>
-    search ? s.text.includes(search) : true
+  const [previewBlobUrl] = useState<string | undefined>(
+    () => routeState?.videoPreviewUrl,
   );
+  useEffect(() => {
+    return () => {
+      if (previewBlobUrl) {
+        URL.revokeObjectURL(previewBlobUrl);
+      }
+    };
+  }, [previewBlobUrl]);
+
+  const [idbPayload, setIdbPayload] = useState<TranscriptLocationState | null>(null);
+  const [idbReady, setIdbReady] = useState(false);
+
+  useEffect(() => {
+    if (!videoId || isBuiltinExampleVideoId(videoId)) {
+      setIdbPayload(null);
+      setIdbReady(true);
+      return;
+    }
+    setIdbReady(false);
+    let cancelled = false;
+    void loadPersistedTranscriptPayload(videoId).then((data) => {
+      if (cancelled) return;
+      if (data && (data.segments?.length || data.transcript?.trim())) {
+        setIdbPayload({
+          segments: data.segments,
+          transcript: data.transcript,
+          title: data.title,
+        });
+      } else {
+        setIdbPayload(null);
+      }
+      setIdbReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoId]);
+
+  const sessionPayload = useMemo(() => {
+    if (!videoId) return null;
+    try {
+      const raw = sessionStorage.getItem(`transcript:${videoId}`);
+      if (raw) return JSON.parse(raw) as TranscriptLocationState;
+    } catch {
+      /* 세션 파싱 실패 */
+    }
+    return null;
+  }, [videoId]);
+
+  const builtinPayload = useMemo((): TranscriptLocationState | null => {
+    const b = getBuiltinExampleStoredTranscript(videoId);
+    if (!b) return null;
+    return { segments: b.segments, transcript: b.transcript, title: b.title };
+  }, [videoId]);
+
+  const merged = routeState ?? sessionPayload ?? idbPayload ?? builtinPayload;
+
+  const videoMeta = mockVideos.find((v) => v.id === videoId);
+  const [title, setTitle] = useState(
+    () => routeState?.title ?? sessionPayload?.title ?? videoMeta?.title ?? "영상",
+  );
+
+  useEffect(() => {
+    if (merged?.title) {
+      setTitle(merged.title);
+    }
+  }, [merged?.title]);
+
+  const segments = useMemo(() => {
+    const raw =
+      merged?.segments?.length
+        ? merged.segments
+        : videoId && !isBuiltinExampleVideoId(videoId)
+          ? []
+          : getDefaultMockTranscriptForVideo(videoId);
+    return raw.map((s) => ({
+      ...s,
+      text: normalizeTranscriptDisplayText(s.text),
+    }));
+  }, [merged, videoId]);
+
+  const [search, setSearch] = useState("");
+  const filtered = segments.filter((s) =>
+    search ? s.text.includes(search) : true,
+  );
+
+  const timeGroups = useMemo(
+    () => groupTranscriptSegmentsByTimeWindow(filtered),
+    [filtered],
+  );
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  const seekToSegmentStart = useCallback((startTimecode: string) => {
+    const el = videoRef.current;
+    if (!el) {
+      return;
+    }
+    el.currentTime = parseTimestampToSeconds(startTimecode);
+    void el.play().catch(() => {
+      /* 자동 재생 제한 등은 사용자가 재생 버튼으로 재시도 */
+    });
+  }, []);
+
+  const showIdbLoading =
+    videoId && !isBuiltinExampleVideoId(videoId) && !idbReady && !routeState && !sessionPayload;
 
   return (
     <div className="container py-6">
@@ -83,16 +183,36 @@ const TranscriptReview = () => {
         </Link>
       </div>
 
-      {/* Video Player */}
-      <div className="mb-6 overflow-hidden rounded-xl bg-muted">
-        <div className="flex aspect-video items-center justify-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/70">
-            <Play className="h-7 w-7 text-primary-foreground" />
-          </div>
-        </div>
+      <div className="mb-6 max-w-4xl overflow-hidden rounded-xl bg-muted">
+        <UploadedVideoPlayer
+          ref={videoRef}
+          videoId={videoId}
+          previewObjectUrl={previewBlobUrl}
+        />
       </div>
 
-      {/* Transcript Table */}
+      {showIdbLoading ? (
+        <p className="mb-4 text-sm text-muted-foreground">저장된 스크립트를 불러오는 중…</p>
+      ) : null}
+
+      {!showIdbLoading &&
+      idbReady &&
+      videoId &&
+      !isBuiltinExampleVideoId(videoId) &&
+      !merged?.segments?.length ? (
+        <p className="mb-4 text-sm text-destructive">
+          이 영상에 저장된 스크립트가 없습니다. 다시 업로드해 주세요.
+        </p>
+      ) : null}
+
+      {/* Transcript Table — 시간 창(기본 1분) 단위 구간 헤더 + 짧은 행 */}
+      <p className="mb-2 text-xs text-muted-foreground">
+        스크립트는{" "}
+        {TRANSCRIPT_DISPLAY_GROUP_SEC >= 60
+          ? `${TRANSCRIPT_DISPLAY_GROUP_SEC / 60}분`
+          : `${TRANSCRIPT_DISPLAY_GROUP_SEC}초`}{" "}
+        단위 구간으로 묶어 보여 줍니다. (서버 STT는 짧은 시간 단위로 잘라 저장)
+      </p>
       <div className="rounded-xl border bg-card">
         <Table>
           <TableHeader>
@@ -103,13 +223,49 @@ const TranscriptReview = () => {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((seg) => (
-              <TableRow key={seg.id} className="group cursor-pointer hover:bg-muted/50">
-                <TableCell className="font-mono text-sm text-muted-foreground">{seg.start}</TableCell>
-                <TableCell className="font-mono text-sm text-muted-foreground">{seg.end}</TableCell>
-                <TableCell className="text-foreground">{seg.text}</TableCell>
+            {timeGroups.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
+                  표시할 스크립트가 없습니다.
+                </TableCell>
               </TableRow>
-            ))}
+            ) : (
+              timeGroups.map((group) => (
+                <Fragment key={group.rangeLabel}>
+                  <TableRow className="bg-muted/60 hover:bg-muted/60">
+                    <TableCell
+                      colSpan={3}
+                      className="py-2.5 text-sm font-semibold text-foreground"
+                    >
+                      구간 {group.rangeLabel}
+                    </TableCell>
+                  </TableRow>
+                  {group.segments.map((seg) => (
+                    <TableRow
+                      key={seg.id}
+                      role="button"
+                      tabIndex={0}
+                      className="group cursor-pointer hover:bg-muted/50"
+                      onClick={() => seekToSegmentStart(seg.start)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          seekToSegmentStart(seg.start);
+                        }
+                      }}
+                    >
+                      <TableCell className="font-mono text-sm text-muted-foreground">
+                        {seg.start}
+                      </TableCell>
+                      <TableCell className="font-mono text-sm text-muted-foreground">
+                        {seg.end}
+                      </TableCell>
+                      <TableCell className="text-foreground">{seg.text}</TableCell>
+                    </TableRow>
+                  ))}
+                </Fragment>
+              ))
+            )}
           </TableBody>
         </Table>
       </div>

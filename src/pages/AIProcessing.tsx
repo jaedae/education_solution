@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, Circle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CHOSUN_EXAMPLE_VIDEO_ID } from "@/lib/mockData";
 import { Progress } from "@/components/ui/progress";
 
 const steps = [
@@ -85,7 +86,7 @@ const AIProcessing = () => {
             <CheckCircle2 className="h-14 w-14 text-success" />
             <h2 className="text-2xl font-bold text-foreground">처리 완료!</h2>
             <p className="text-muted-foreground">스크립트 추출이 완료되었습니다</p>
-            <Button onClick={() => navigate("/transcript/1")} className="mt-2">
+            <Button onClick={() => navigate(`/transcript/${CHOSUN_EXAMPLE_VIDEO_ID}`)} className="mt-2">
               스크립트 보기
             </Button>
           </div>

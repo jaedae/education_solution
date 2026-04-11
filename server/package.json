@@ -9,6 +9,7 @@
     "oauth:tokens": "node scripts/oauth-get-refresh-token.mjs"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.0",
     "@google-cloud/speech": "^6.7.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
